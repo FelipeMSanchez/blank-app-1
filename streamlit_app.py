@@ -4,6 +4,9 @@ from datetime import date, datetime
 
 import pandas as pd
 import streamlit as st
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+
 
 # ============================================================
 # CONFIGURAÇÃO DA PÁGINA
@@ -18,7 +21,7 @@ st.set_page_config(
 
 
 # ============================================================
-# CONFIGURAÇÕES GERAIS
+# CONFIGURAÇÕES DO SISTEMA
 # ============================================================
 
 DB_FILE = "base_dados_servicos.csv"
@@ -51,47 +54,65 @@ COLUNAS_NUMERICAS = [
     "Margem_%",
 ]
 
+COLUNAS_MONETARIAS = [
+    "Valor_Bruto",
+    "Materiais",
+    "Mão_de_Obra",
+    "Imposto_Valor",
+    "Despesas_Totais",
+    "Lucro_Líquido",
+]
+
 
 # ============================================================
 # FUNÇÕES AUXILIARES
 # ============================================================
 
 def criar_dataframe_vazio():
-    """
-    Cria um DataFrame vazio com todas as colunas esperadas.
-    """
+    """Cria um DataFrame vazio com as colunas do sistema."""
     return pd.DataFrame(columns=COLUNAS)
 
 
 def formatar_moeda(valor):
-    """
-    Formata números no padrão monetário brasileiro.
-    Exemplo: 1234.56 -> R$ 1.234,56
-    """
+    """Formata um número no padrão monetário brasileiro."""
     try:
-        valor_formatado = f"{float(valor):,.2f}"
-        valor_formatado = (
-            valor_formatado
+        valor = float(valor)
+
+        texto = f"{valor:,.2f}"
+
+        texto = (
+            texto
             .replace(",", "X")
             .replace(".", ",")
             .replace("X", ".")
         )
-        return f"R$ {valor_formatado}"
+
+        return f"R$ {texto}"
+
     except (TypeError, ValueError):
         return "R$ 0,00"
 
 
-def calcular_metricas(valor_bruto, materiais, mao_obra, imposto_percentual):
-    """
-    Calcula imposto, despesas, lucro e margem.
-    """
+def calcular_metricas(
+    valor_bruto,
+    materiais,
+    mao_obra,
+    imposto_percentual,
+):
+    """Calcula imposto, despesas, lucro líquido e margem."""
     valor_bruto = float(valor_bruto)
     materiais = float(materiais)
     mao_obra = float(mao_obra)
     imposto_percentual = float(imposto_percentual)
 
     imposto_valor = valor_bruto * (imposto_percentual / 100)
-    despesas_totais = materiais + mao_obra + imposto_valor
+
+    despesas_totais = (
+        materiais
+        + mao_obra
+        + imposto_valor
+    )
+
     lucro_liquido = valor_bruto - despesas_totais
 
     if valor_bruto > 0:
@@ -108,49 +129,48 @@ def calcular_metricas(valor_bruto, materiais, mao_obra, imposto_percentual):
 
 
 def carregar_dados():
-    """
-    Carrega os dados do arquivo CSV e trata tipos, colunas e valores vazios.
-    """
+    """Carrega e trata os dados salvos no CSV."""
     if not os.path.exists(DB_FILE):
         return criar_dataframe_vazio()
 
     try:
-        df = pd.read_csv(DB_FILE, encoding="utf-8-sig")
+        df = pd.read_csv(
+            DB_FILE,
+            encoding="utf-8-sig",
+        )
 
         if df.empty:
             return criar_dataframe_vazio()
 
-        # Adiciona colunas ausentes, caso o CSV seja de uma versão anterior.
         for coluna in COLUNAS:
             if coluna not in df.columns:
                 df[coluna] = None
 
-        # Mantém apenas as colunas utilizadas pelo sistema.
         df = df[COLUNAS].copy()
 
-        # Converte a coluna de data.
         df["Data"] = pd.to_datetime(
             df["Data"],
             errors="coerce",
-            dayfirst=True,
         ).dt.date
 
-        # Remove registros sem data válida.
-        df = df.dropna(subset=["Data"])
+        df = df.dropna(
+            subset=["Data"]
+        ).copy()
 
-        # Converte colunas numéricas.
         for coluna in COLUNAS_NUMERICAS:
             df[coluna] = pd.to_numeric(
                 df[coluna],
                 errors="coerce",
             ).fillna(0)
 
-        # IDs devem ser inteiros.
         df["ID"] = df["ID"].astype(int)
 
-        # Trata colunas de texto.
         for coluna in ["Cliente", "Serviço", "Obs"]:
-            df[coluna] = df[coluna].fillna("").astype(str)
+            df[coluna] = (
+                df[coluna]
+                .fillna("")
+                .astype(str)
+            )
 
         return df.reset_index(drop=True)
 
@@ -158,16 +178,22 @@ def carregar_dados():
         return criar_dataframe_vazio()
 
     except Exception as erro:
-        st.error(f"Não foi possível carregar o banco de dados: {erro}")
+        st.error(
+            f"Não foi possível carregar o banco de dados: {erro}"
+        )
+
         return criar_dataframe_vazio()
 
 
 def salvar_dados(df):
-    """
-    Salva o DataFrame no arquivo CSV.
-    """
+    """Salva os dados no arquivo CSV."""
     try:
         df_salvar = df.copy()
+
+        for coluna in COLUNAS:
+            if coluna not in df_salvar.columns:
+                df_salvar[coluna] = None
+
         df_salvar = df_salvar[COLUNAS]
 
         df_salvar.to_csv(
@@ -179,18 +205,22 @@ def salvar_dados(df):
         return True
 
     except Exception as erro:
-        st.error(f"Não foi possível salvar os dados: {erro}")
+        st.error(
+            f"Não foi possível salvar os dados: {erro}"
+        )
+
         return False
 
 
 def gerar_novo_id(df):
-    """
-    Gera um novo ID numérico sem repetir IDs existentes.
-    """
+    """Gera um ID sem repetir os IDs existentes."""
     if df.empty:
         return 1
 
-    ids = pd.to_numeric(df["ID"], errors="coerce").dropna()
+    ids = pd.to_numeric(
+        df["ID"],
+        errors="coerce",
+    ).dropna()
 
     if ids.empty:
         return 1
@@ -199,9 +229,7 @@ def gerar_novo_id(df):
 
 
 def preparar_dataframe_exibicao(df):
-    """
-    Prepara uma cópia formatada do DataFrame para exibição.
-    """
+    """Formata uma cópia do DataFrame para exibição."""
     df_exibicao = df.copy()
 
     if df_exibicao.empty:
@@ -212,57 +240,149 @@ def preparar_dataframe_exibicao(df):
         errors="coerce",
     ).dt.strftime("%d/%m/%Y")
 
-    colunas_monetarias = [
-        "Valor_Bruto",
-        "Materiais",
-        "Mão_de_Obra",
-        "Imposto_Valor",
-        "Despesas_Totais",
-        "Lucro_Líquido",
-    ]
+    for coluna in COLUNAS_MONETARIAS:
+        if coluna in df_exibicao.columns:
+            df_exibicao[coluna] = (
+                df_exibicao[coluna]
+                .apply(formatar_moeda)
+            )
 
-    for coluna in colunas_monetarias:
-        df_exibicao[coluna] = df_exibicao[coluna].apply(formatar_moeda)
+    if "Imposto_Perc" in df_exibicao.columns:
+        df_exibicao["Imposto_Perc"] = (
+            df_exibicao["Imposto_Perc"]
+            .apply(
+                lambda valor: f"{float(valor):.2f}%"
+            )
+        )
 
-    df_exibicao["Imposto_Perc"] = df_exibicao["Imposto_Perc"].apply(
-        lambda valor: f"{float(valor):.2f}%"
-    )
-
-    df_exibicao["Margem_%"] = df_exibicao["Margem_%"].apply(
-        lambda valor: f"{float(valor):.2f}%"
-    )
+    if "Margem_%" in df_exibicao.columns:
+        df_exibicao["Margem_%"] = (
+            df_exibicao["Margem_%"]
+            .apply(
+                lambda valor: f"{float(valor):.2f}%"
+            )
+        )
 
     return df_exibicao
 
 
-def mostrar_resumo_calculo(valor_bruto, materiais, mao_obra, imposto):
+def gerar_arquivo_excel(df):
     """
-    Exibe uma simulação dos valores calculados.
+    Gera um arquivo Excel em memória utilizando openpyxl.
     """
-    imposto_valor, despesas, lucro, margem = calcular_metricas(
-        valor_bruto,
-        materiais,
-        mao_obra,
-        imposto,
+    arquivo_excel = io.BytesIO()
+
+    df_excel = df.copy()
+
+    df_excel["Data"] = pd.to_datetime(
+        df_excel["Data"],
+        errors="coerce",
     )
 
-    st.markdown("#### Prévia do lançamento")
+    with pd.ExcelWriter(
+        arquivo_excel,
+        engine="openpyxl",
+        datetime_format="DD/MM/YYYY",
+    ) as writer:
+        df_excel.to_excel(
+            writer,
+            index=False,
+            sheet_name="Serviços",
+        )
 
-    c1, c2, c3, c4 = st.columns(4)
+        worksheet = writer.sheets["Serviços"]
 
-    c1.metric("Imposto", formatar_moeda(imposto_valor))
-    c2.metric("Despesas", formatar_moeda(despesas))
-    c3.metric("Lucro líquido", formatar_moeda(lucro))
-    c4.metric("Margem", f"{margem:.2f}%")
+        # Congelar a primeira linha
+        worksheet.freeze_panes = "A2"
 
-    if lucro < 0:
-        st.warning("Este lançamento apresenta prejuízo.")
-    elif margem < 10:
-        st.info("A margem de lucro está abaixo de 10%.")
+        # Ativar filtros
+        worksheet.auto_filter.ref = worksheet.dimensions
+
+        # Formatação do cabeçalho
+        preenchimento_cabecalho = PatternFill(
+            fill_type="solid",
+            fgColor="1F4E78",
+        )
+
+        fonte_cabecalho = Font(
+            bold=True,
+            color="FFFFFF",
+        )
+
+        for celula in worksheetcelula.fill = preenchimento_cabecalho
+            celula.font = fonte_cabecalho
+            celula.alignment = Alignment(
+                horizontal="center",
+                vertical="center",
+            )
+
+        # Ajuste automático da largura das colunas
+        for numero_coluna, coluna in enumerate(
+            worksheet.columns,
+            start=1,
+        ):
+            maior_tamanho = 0
+
+            for celula in coluna:
+                try:
+                    tamanho = len(str(celula.value or ""))
+
+                    if tamanho > maior_tamanho:
+                        maior_tamanho = tamanho
+
+                except Exception:
+                    pass
+
+            nome_coluna = get_column_letter(numero_coluna)
+
+            largura = min(
+                max(maior_tamanho + 2, 10),
+                45,
+            )
+
+            worksheet.column_dimensions[
+                nome_coluna
+            ].width = largura
+
+        # Formatação da data
+        for celula in worksheet["B"][1:]:
+            celula.number_format = "DD/MM/YYYY"
+
+        # Formatação monetária
+        for coluna_excel in [
+            "E",
+            "F",
+            "G",
+            "I",
+            "J",
+            "K",
+        ]:
+            for celula in worksheet[coluna_excel][1:]:
+                celula.number_format = '"R$" #,##0.00'
+
+        # Percentuais armazenados como valores de 0 a 100
+        for coluna_excel in ["H", "L"]:
+            for celula in worksheet[coluna_excel][1:]:
+                celula.number_format = '0.00"%"'
+
+        # Alinhamento
+        for linha in worksheet.iter_rows(
+            min_row=2,
+            max_row=worksheet.max_row,
+        ):
+            for celula in linha:
+                celula.alignment = Alignment(
+                    vertical="top",
+                    wrap_text=True,
+                )
+
+    arquivo_excel.seek(0)
+
+    return arquivo_excel.getvalue()
 
 
 # ============================================================
-# INICIALIZAÇÃO DO SESSION STATE
+# INICIALIZAÇÃO DA SESSÃO
 # ============================================================
 
 if "df_servicos" not in st.session_state:
@@ -271,73 +391,76 @@ if "df_servicos" not in st.session_state:
 if "id_edicao" not in st.session_state:
     st.session_state.id_edicao = None
 
-if "confirmar_exclusao" not in st.session_state:
-    st.session_state.confirmar_exclusao = False
+if "id_exclusao" not in st.session_state:
+    st.session_state.id_exclusao = None
 
 if "confirmar_limpeza" not in st.session_state:
     st.session_state.confirmar_limpeza = False
 
 
 # ============================================================
-# BARRA LATERAL
+# MENU LATERAL
 # ============================================================
 
-st.sidebar.title("📊 Menu de Gestão")
+st.sidebar.title("📊 Gestão Financeira")
 
 menu = st.sidebar.selectbox(
-    "Ir para:",
+    "Selecione uma opção:",
     [
         "Dashboard Geral",
         "Lançar Novo Serviço",
-        "Gerenciar/Editar Serviços",
+        "Gerenciar Serviços",
         "Relatórios e Exportação",
     ],
 )
 
 st.sidebar.divider()
 
-quantidade_registros = len(st.session_state.df_servicos)
-
 st.sidebar.metric(
-    label="Registros cadastrados",
-    value=quantidade_registros,
+    "Registros cadastrados",
+    len(st.session_state.df_servicos),
 )
 
-if st.sidebar.button("🔄 Recarregar dados"):
+if st.sidebar.button(
+    "🔄 Recarregar dados",
+    use_container_width=True,
+):
     st.session_state.df_servicos = carregar_dados()
     st.session_state.id_edicao = None
+    st.session_state.id_exclusao = None
+
     st.rerun()
 
 
 # ============================================================
-# TELA 1: DASHBOARD
+# DASHBOARD GERAL
 # ============================================================
 
 if menu == "Dashboard Geral":
     st.title("🚀 Painel de Indicadores")
-    st.caption("Acompanhe o faturamento, despesas, impostos e resultados.")
+
+    st.caption(
+        "Acompanhe o faturamento, os custos, os impostos "
+        "e os resultados dos serviços."
+    )
 
     df = st.session_state.df_servicos.copy()
 
     if df.empty:
         st.info(
-            "Nenhum dado cadastrado. Acesse a opção "
-            "'Lançar Novo Serviço' para criar o primeiro registro."
+            "Nenhum serviço foi cadastrado. "
+            "Utilize o menu para registrar o primeiro serviço."
         )
 
     else:
-        # ----------------------------------------------------
-        # Filtros do dashboard
-        # ----------------------------------------------------
-
         st.subheader("Filtros")
-
-        col_filtro1, col_filtro2, col_filtro3 = st.columns(3)
 
         data_minima = min(df["Data"])
         data_maxima = max(df["Data"])
 
-        with col_filtro1:
+        filtro1, filtro2, filtro3 = st.columns(3)
+
+        with filtro1:
             data_inicial = st.date_input(
                 "Data inicial",
                 value=data_minima,
@@ -346,7 +469,7 @@ if menu == "Dashboard Geral":
                 key="dashboard_data_inicial",
             )
 
-        with col_filtro2:
+        with filtro2:
             data_final = st.date_input(
                 "Data final",
                 value=data_maxima,
@@ -355,20 +478,23 @@ if menu == "Dashboard Geral":
                 key="dashboard_data_final",
             )
 
-        with col_filtro3:
-            clientes_disponiveis = sorted(
+        with filtro3:
+            clientes = sorted(
                 cliente
-                for cliente in df["Cliente"].dropna().unique().tolist()
+                for cliente in df["Cliente"].unique().tolist()
                 if cliente
             )
 
             cliente_selecionado = st.selectbox(
                 "Cliente",
-                options=["Todos"] + clientes_disponiveis,
+                options=["Todos"] + clientes,
             )
 
         if data_inicial > data_final:
-            st.error("A data inicial não pode ser maior que a data final.")
+            st.error(
+                "A data inicial não pode ser maior que a data final."
+            )
+
             st.stop()
 
         df_filtrado = df[
@@ -382,66 +508,79 @@ if menu == "Dashboard Geral":
             ].copy()
 
         if df_filtrado.empty:
-            st.warning("Nenhum registro foi encontrado para os filtros selecionados.")
+            st.warning(
+                "Nenhum registro foi encontrado para os filtros selecionados."
+            )
+
             st.stop()
 
-        # ----------------------------------------------------
-        # Métricas principais
-        # ----------------------------------------------------
-
-        faturamento_total = float(df_filtrado["Valor_Bruto"].sum())
-        lucro_total = float(df_filtrado["Lucro_Líquido"].sum())
-        despesas_totais = float(df_filtrado["Despesas_Totais"].sum())
-        impostos_totais = float(df_filtrado["Imposto_Valor"].sum())
-
-        margem_geral = (
-            lucro_total / faturamento_total * 100
-            if faturamento_total > 0
-            else 0
+        faturamento_total = float(
+            df_filtrado["Valor_Bruto"].sum()
         )
 
-        c1, c2, c3, c4 = st.columns(4)
+        despesas_totais = float(
+            df_filtrado["Despesas_Totais"].sum()
+        )
 
-        c1.metric(
+        lucro_total = float(
+            df_filtrado["Lucro_Líquido"].sum()
+        )
+
+        impostos_totais = float(
+            df_filtrado["Imposto_Valor"].sum()
+        )
+
+        if faturamento_total > 0:
+            margem_total = (
+                lucro_total / faturamento_total
+            ) * 100
+        else:
+            margem_total = 0
+
+        metrica1, metrica2, metrica3, metrica4 = st.columns(4)
+
+        metrica1.metric(
             "Faturamento total",
             formatar_moeda(faturamento_total),
         )
 
-        c2.metric(
+        metrica2.metric(
             "Lucro líquido",
             formatar_moeda(lucro_total),
-            delta=f"{margem_geral:.2f}% de margem",
+            delta=f"{margem_total:.2f}% de margem",
         )
 
-        c3.metric(
+        metrica3.metric(
             "Despesas totais",
             formatar_moeda(despesas_totais),
         )
 
-        c4.metric(
-            "Quantidade de serviços",
+        metrica4.metric(
+            "Serviços realizados",
             len(df_filtrado),
         )
 
         st.divider()
 
+        grafico1, grafico2 = st.columns(2)
+
         # ----------------------------------------------------
-        # Gráficos
+        # GRÁFICO DE FATURAMENTO
         # ----------------------------------------------------
 
-        col_esquerda, col_direita = st.columns(2)
-
-        with col_esquerda:
+        with grafico1:
             st.subheader("Faturamento por período")
 
             df_evolucao = df_filtrado.copy()
 
             df_evolucao["Data"] = pd.to_datetime(
-                df_evolucao["Data"]
+                df_evolucao["Data"],
+                errors="coerce",
             )
 
             df_evolucao = (
                 df_evolucao
+                .dropna(subset=["Data"])
                 .groupby("Data", as_index=False)
                 .agg(
                     Faturamento=("Valor_Bruto", "sum"),
@@ -450,29 +589,29 @@ if menu == "Dashboard Geral":
                 .sort_values("Data")
             )
 
-            fig_faturamento = px.line(
-                df_evolucao,
-                x="Data",
-                y=["Faturamento", "Lucro"],
-                markers=True,
-                labels={
-                    "Data": "Data",
-                    "value": "Valor em R$",
-                    "variable": "Indicador",
-                },
-            )
+            if not df_evolucao.empty:
+                df_grafico_faturamento = (
+                    df_evolucao
+                    .set_index("Data")[
+                        ["Faturamento", "Lucro"]
+                    ]
+                )
 
-            fig_faturamento.update_layout(
-                legend_title_text="Indicador",
-                hovermode="x unified",
-            )
+                st.line_chart(
+                    df_grafico_faturamento,
+                    use_container_width=True,
+                )
 
-            st.plotly_chart(
-                fig_faturamento,
-                use_container_width=True,
-            )
+            else:
+                st.info(
+                    "Não existem dados para exibir neste gráfico."
+                )
 
-        with col_direita:
+        # ----------------------------------------------------
+        # GRÁFICO DE DESPESAS
+        # ----------------------------------------------------
+
+        with grafico2:
             st.subheader("Composição das despesas")
 
             composicao_despesas = pd.DataFrame(
@@ -483,85 +622,103 @@ if menu == "Dashboard Geral":
                         "Impostos",
                     ],
                     "Valor": [
-                        float(df_filtrado["Materiais"].sum()),
-                        float(df_filtrado["Mão_de_Obra"].sum()),
+                        float(
+                            df_filtrado["Materiais"].sum()
+                        ),
+                        float(
+                            df_filtrado["Mão_de_Obra"].sum()
+                        ),
                         impostos_totais,
                     ],
                 }
             )
 
             if composicao_despesas["Valor"].sum() > 0:
-                fig_despesas = px.pie(
-                    composicao_despesas,
-                    names="Categoria",
-                    values="Valor",
-                    hole=0.4,
+                df_grafico_despesas = (
+                    composicao_despesas
+                    .set_index("Categoria")[["Valor"]]
                 )
 
-                fig_despesas.update_traces(
-                    textposition="inside",
-                    textinfo="percent+label",
-                )
-
-                st.plotly_chart(
-                    fig_despesas,
+                st.bar_chart(
+                    df_grafico_despesas,
                     use_container_width=True,
                 )
+
             else:
-                st.info("Não existem despesas para exibir.")
+                st.info(
+                    "Não existem despesas para exibir."
+                )
 
         st.divider()
 
-        col_resultado, col_clientes = st.columns(2)
+        grafico3, grafico4 = st.columns(2)
 
-        with col_resultado:
-            st.subheader("Resultado por serviço")
+        # ----------------------------------------------------
+        # GRÁFICO DE RESULTADO POR SERVIÇO
+        # ----------------------------------------------------
 
-            df_resultado = df_filtrado.copy()
-            df_resultado["ID"] = df_resultado["ID"].astype(str)
+        with grafico3:
+            st.subheader("Lucro por serviço")
 
-            fig_resultado = px.bar(
-                df_resultado,
-                x="ID",
-                y="Lucro_Líquido",
-                color="Lucro_Líquido",
-                color_continuous_scale="RdYlGn",
-                labels={
-                    "ID": "ID do serviço",
-                    "Lucro_Líquido": "Lucro líquido",
-                },
+            df_resultado = df_filtrado[
+                ["ID", "Lucro_Líquido"]
+            ].copy()
+
+            df_resultado["Serviço"] = (
+                "Serviço #"
+                + df_resultado["ID"].astype(str)
             )
 
-            st.plotly_chart(
-                fig_resultado,
+            df_resultado = (
+                df_resultado
+                .set_index("Serviço")[["Lucro_Líquido"]]
+            )
+
+            st.bar_chart(
+                df_resultado,
                 use_container_width=True,
             )
 
-        with col_clientes:
+        # ----------------------------------------------------
+        # GRÁFICO DE FATURAMENTO POR CLIENTE
+        # ----------------------------------------------------
+
+        with grafico4:
             st.subheader("Faturamento por cliente")
 
             df_clientes = (
                 df_filtrado
-                .groupby("Cliente", as_index=False)["Valor_Bruto"]
+                .groupby(
+                    "Cliente",
+                    as_index=False,
+                )["Valor_Bruto"]
                 .sum()
-                .sort_values("Valor_Bruto", ascending=False)
+                .sort_values(
+                    "Valor_Bruto",
+                    ascending=False,
+                )
             )
 
-df_clientes_grafico = df_clientes.set_index("Cliente")[
-    ["Valor_Bruto"]
-]
+            df_grafico_clientes = (
+                df_clientes
+                .set_index("Cliente")[["Valor_Bruto"]]
+            )
 
-st.bar_chart(
-    df_clientes_grafico,
-    use_container_width=True,
-)
+            st.bar_chart(
+                df_grafico_clientes,
+                use_container_width=True,
+            )
+
         st.divider()
 
         st.subheader("Registros recentes")
 
         df_recentes = (
             df_filtrado
-            .sort_values(["Data", "ID"], ascending=[False, False])
+            .sort_values(
+                ["Data", "ID"],
+                ascending=[False, False],
+            )
             .head(10)
         )
 
@@ -573,17 +730,23 @@ st.bar_chart(
 
 
 # ============================================================
-# TELA 2: CADASTRO
+# CADASTRO DE NOVO SERVIÇO
 # ============================================================
 
 elif menu == "Lançar Novo Serviço":
     st.title("📝 Registrar Novo Serviço")
-    st.caption("Cadastre os valores cobrados, custos e impostos do serviço.")
 
-    with st.form("form_cadastro", clear_on_submit=True):
-        col1, col2 = st.columns(2)
+    st.caption(
+        "Informe os dados financeiros do serviço realizado."
+    )
 
-        with col1:
+    with st.form(
+        "formulario_cadastro",
+        clear_on_submit=True,
+    ):
+        coluna1, coluna2 = st.columns(2)
+
+        with coluna1:
             cliente = st.text_input(
                 "Nome do cliente *",
                 placeholder="Digite o nome do cliente",
@@ -595,18 +758,18 @@ elif menu == "Lançar Novo Serviço":
             )
 
             descricao_servico = st.text_area(
-                "Descrição detalhada do serviço",
+                "Descrição do serviço",
                 placeholder="Descreva o serviço realizado",
                 height=120,
             )
 
             observacoes = st.text_area(
-                "Observações adicionais",
-                placeholder="Informações complementares",
+                "Observações",
+                placeholder="Informações adicionais",
                 height=100,
             )
 
-        with col2:
+        with coluna2:
             valor_bruto = st.number_input(
                 "Valor cobrado (R$) *",
                 min_value=0.0,
@@ -616,7 +779,7 @@ elif menu == "Lançar Novo Serviço":
             )
 
             imposto_percentual = st.number_input(
-                "Alíquota de imposto (%)",
+                "Alíquota do imposto (%)",
                 min_value=0.0,
                 max_value=100.0,
                 value=6.0,
@@ -625,7 +788,7 @@ elif menu == "Lançar Novo Serviço":
             )
 
             custo_materiais = st.number_input(
-                "Custo de materiais (R$)",
+                "Custo dos materiais (R$)",
                 min_value=0.0,
                 value=0.0,
                 step=10.0,
@@ -633,19 +796,19 @@ elif menu == "Lançar Novo Serviço":
             )
 
             custo_mao_obra = st.number_input(
-                "Custo de mão de obra (R$)",
+                "Custo da mão de obra (R$)",
                 min_value=0.0,
                 value=0.0,
                 step=10.0,
                 format="%.2f",
             )
 
-        salvar_cadastro = st.form_submit_button(
-            "✅ Finalizar lançamento",
+        botao_salvar = st.form_submit_button(
+            "✅ Salvar serviço",
             use_container_width=True,
         )
 
-    if salvar_cadastro:
+    if botao_salvar:
         cliente = cliente.strip()
         descricao_servico = descricao_servico.strip()
         observacoes = observacoes.strip()
@@ -653,17 +816,26 @@ elif menu == "Lançar Novo Serviço":
         erros = []
 
         if not cliente:
-            erros.append("Informe o nome do cliente.")
+            erros.append(
+                "Informe o nome do cliente."
+            )
 
         if valor_bruto <= 0:
-            erros.append("O valor cobrado deve ser maior que zero.")
+            erros.append(
+                "O valor cobrado deve ser maior que zero."
+            )
 
         if erros:
             for erro in erros:
                 st.error(erro)
 
         else:
-            imposto_valor, despesas, lucro, margem = calcular_metricas(
+            (
+                imposto_valor,
+                despesas_totais,
+                lucro_liquido,
+                margem,
+            ) = calcular_metricas(
                 valor_bruto,
                 custo_materiais,
                 custo_mao_obra,
@@ -681,13 +853,25 @@ elif menu == "Lançar Novo Serviço":
                         "Data": data_servico,
                         "Cliente": cliente,
                         "Serviço": descricao_servico,
-                        "Valor_Bruto": round(valor_bruto, 2),
-                        "Materiais": round(custo_materiais, 2),
-                        "Mão_de_Obra": round(custo_mao_obra, 2),
-                        "Imposto_Perc": round(imposto_percentual, 2),
+                        "Valor_Bruto": round(
+                            valor_bruto,
+                            2,
+                        ),
+                        "Materiais": round(
+                            custo_materiais,
+                            2,
+                        ),
+                        "Mão_de_Obra": round(
+                            custo_mao_obra,
+                            2,
+                        ),
+                        "Imposto_Perc": round(
+                            imposto_percentual,
+                            2,
+                        ),
                         "Imposto_Valor": imposto_valor,
-                        "Despesas_Totais": despesas,
-                        "Lucro_Líquido": lucro,
+                        "Despesas_Totais": despesas_totais,
+                        "Lucro_Líquido": lucro_liquido,
                         "Margem_%": margem,
                         "Obs": observacoes,
                     }
@@ -709,35 +893,58 @@ elif menu == "Lançar Novo Serviço":
                     f"Serviço #{novo_id} cadastrado com sucesso."
                 )
 
-                mostrar_resumo_calculo(
-                    valor_bruto,
-                    custo_materiais,
-                    custo_mao_obra,
-                    imposto_percentual,
+                resumo1, resumo2, resumo3, resumo4 = st.columns(4)
+
+                resumo1.metric(
+                    "Imposto",
+                    formatar_moeda(imposto_valor),
                 )
 
+                resumo2.metric(
+                    "Despesas",
+                    formatar_moeda(despesas_totais),
+                )
+
+                resumo3.metric(
+                    "Lucro líquido",
+                    formatar_moeda(lucro_liquido),
+                )
+
+                resumo4.metric(
+                    "Margem",
+                    f"{margem:.2f}%",
+                )
+
+                if lucro_liquido < 0:
+                    st.warning(
+                        "Este lançamento apresentou prejuízo."
+                    )
+
 
 # ============================================================
-# TELA 3: GERENCIAMENTO E EDIÇÃO
+# GERENCIAMENTO DE SERVIÇOS
 # ============================================================
 
-elif menu == "Gerenciar/Editar Serviços":
-    st.title("📋 Histórico e Edição")
-    st.caption("Pesquise, edite ou exclua serviços cadastrados.")
+elif menu == "Gerenciar Serviços":
+    st.title("📋 Gerenciar Serviços")
+
+    st.caption(
+        "Pesquise, edite ou exclua os serviços cadastrados."
+    )
 
     df = st.session_state.df_servicos.copy()
 
     if df.empty:
-        st.warning("Nenhum registro encontrado.")
+        st.warning(
+            "Nenhum serviço foi cadastrado."
+        )
 
     else:
-        # ----------------------------------------------------
-        # Pesquisa
-        # ----------------------------------------------------
-
         busca = st.text_input(
             "Pesquisar",
-            placeholder="Digite o cliente, serviço, observação ou ID",
+            placeholder=(
+                "Digite o cliente, serviço, observação ou ID"
+            ),
         ).strip()
 
         if busca:
@@ -745,21 +952,41 @@ elif menu == "Gerenciar/Editar Serviços":
                 df["Cliente"]
                 .fillna("")
                 .astype(str)
-                .str.contains(busca, case=False, na=False, regex=False)
+                .str.contains(
+                    busca,
+                    case=False,
+                    na=False,
+                    regex=False,
+                )
                 |
                 df["Serviço"]
                 .fillna("")
                 .astype(str)
-                .str.contains(busca, case=False, na=False, regex=False)
+                .str.contains(
+                    busca,
+                    case=False,
+                    na=False,
+                    regex=False,
+                )
                 |
                 df["Obs"]
                 .fillna("")
                 .astype(str)
-                .str.contains(busca, case=False, na=False, regex=False)
+                .str.contains(
+                    busca,
+                    case=False,
+                    na=False,
+                    regex=False,
+                )
                 |
                 df["ID"]
                 .astype(str)
-                .str.contains(busca, case=False, na=False, regex=False)
+                .str.contains(
+                    busca,
+                    case=False,
+                    na=False,
+                    regex=False,
+                )
             )
 
             df_filtrado = df[mascara].copy()
@@ -772,7 +999,9 @@ elif menu == "Gerenciar/Editar Serviços":
             ascending=[False, False],
         )
 
-        st.write(f"Registros encontrados: **{len(df_filtrado)}**")
+        st.write(
+            f"Registros encontrados: **{len(df_filtrado)}**"
+        )
 
         st.dataframe(
             preparar_dataframe_exibicao(df_filtrado),
@@ -782,143 +1011,173 @@ elif menu == "Gerenciar/Editar Serviços":
 
         st.divider()
 
-        # ----------------------------------------------------
-        # Seleção do registro
-        # ----------------------------------------------------
-
-        st.subheader("Selecionar registro")
-
         ids_disponiveis = sorted(
             df["ID"].astype(int).tolist()
         )
 
         id_selecionado = st.selectbox(
-            "Selecione o ID",
+            "Selecione o serviço",
             options=ids_disponiveis,
             format_func=lambda valor: f"Serviço #{valor}",
         )
 
-        col_editar, col_excluir = st.columns(2)
+        botao1, botao2 = st.columns(2)
 
-        with col_editar:
+        with botao1:
             if st.button(
-                "✏️ Carregar para edição",
+                "✏️ Editar serviço",
                 use_container_width=True,
             ):
-                st.session_state.id_edicao = int(id_selecionado)
-                st.session_state.confirmar_exclusao = False
+                st.session_state.id_edicao = int(
+                    id_selecionado
+                )
+
+                st.session_state.id_exclusao = None
+
                 st.rerun()
 
-        with col_excluir:
+        with botao2:
             if st.button(
-                "🗑️ Excluir registro",
+                "🗑️ Excluir serviço",
                 use_container_width=True,
             ):
-                st.session_state.confirmar_exclusao = True
+                st.session_state.id_exclusao = int(
+                    id_selecionado
+                )
+
                 st.session_state.id_edicao = None
 
+                st.rerun()
+
         # ----------------------------------------------------
-        # Confirmação de exclusão
+        # EXCLUSÃO
         # ----------------------------------------------------
 
-        if st.session_state.confirmar_exclusao:
-            registro_excluir = df[
-                df["ID"] == int(id_selecionado)
+        if st.session_state.id_exclusao is not None:
+            id_exclusao = int(
+                st.session_state.id_exclusao
+            )
+
+            registro_exclusao = df[
+                df["ID"] == id_exclusao
             ]
 
-            if registro_excluir.empty:
-                st.error("O registro selecionado não foi encontrado.")
+            if registro_exclusao.empty:
+                st.error(
+                    "O serviço selecionado não foi encontrado."
+                )
 
             else:
-                cliente_excluir = registro_excluir.iloc[0]["Cliente"]
+                cliente_exclusao = (
+                    registro_exclusao
+                    .iloc[0]["Cliente"]
+                )
 
                 st.warning(
                     f"Você está prestes a excluir o serviço "
-                    f"#{id_selecionado}, do cliente "
-                    f"{cliente_excluir}. Essa ação não pode ser desfeita."
+                    f"#{id_exclusao}, do cliente "
+                    f"{cliente_exclusao}."
                 )
 
-                confirmar = st.checkbox(
-                    "Confirmo que desejo excluir permanentemente este registro.",
-                    key="checkbox_confirmar_exclusao",
+                confirmar_exclusao = st.checkbox(
+                    "Confirmo que desejo excluir este registro.",
+                    key=f"confirmar_exclusao_{id_exclusao}",
                 )
 
-                col_confirmar, col_cancelar = st.columns(2)
+                confirmar1, confirmar2 = st.columns(2)
 
-                with col_confirmar:
+                with confirmar1:
                     if st.button(
                         "Confirmar exclusão",
                         type="primary",
-                        disabled=not confirmar,
+                        disabled=not confirmar_exclusao,
                         use_container_width=True,
                     ):
                         df_atualizado = df[
-                            df["ID"] != int(id_selecionado)
+                            df["ID"] != id_exclusao
                         ].copy()
+
+                        df_atualizado = (
+                            df_atualizado
+                            .reset_index(drop=True)
+                        )
 
                         if salvar_dados(df_atualizado):
                             st.session_state.df_servicos = (
-                                df_atualizado.reset_index(drop=True)
+                                df_atualizado
                             )
-                            st.session_state.confirmar_exclusao = False
-                            st.session_state.id_edicao = None
+
+                            st.session_state.id_exclusao = None
 
                             st.success(
-                                f"Registro #{id_selecionado} excluído."
+                                f"Serviço #{id_exclusao} excluído."
                             )
 
                             st.rerun()
 
-                with col_cancelar:
+                with confirmar2:
                     if st.button(
                         "Cancelar exclusão",
                         use_container_width=True,
                     ):
-                        st.session_state.confirmar_exclusao = False
+                        st.session_state.id_exclusao = None
+
                         st.rerun()
 
         # ----------------------------------------------------
-        # Formulário de edição
+        # EDIÇÃO
         # ----------------------------------------------------
 
         if st.session_state.id_edicao is not None:
-            id_edicao = int(st.session_state.id_edicao)
+            id_edicao = int(
+                st.session_state.id_edicao
+            )
 
             indices = df.index[
                 df["ID"] == id_edicao
             ].tolist()
 
             if not indices:
-                st.error("O registro selecionado não foi encontrado.")
+                st.error(
+                    "O serviço selecionado não foi encontrado."
+                )
+
                 st.session_state.id_edicao = None
 
             else:
                 indice = indices[0]
                 registro = df.loc[indice]
 
-                st.divider()
-                st.subheader(f"Editando serviço #{id_edicao}")
-
                 data_registro = registro["Data"]
 
                 if not isinstance(data_registro, date):
-                    data_registro = pd.to_datetime(
+                    data_convertida = pd.to_datetime(
                         data_registro,
                         errors="coerce",
                     )
 
-                    if pd.isna(data_registro):
+                    if pd.isna(data_convertida):
                         data_registro = date.today()
                     else:
-                        data_registro = data_registro.date()
+                        data_registro = data_convertida.date()
 
-                with st.form("form_edicao"):
-                    col1, col2 = st.columns(2)
+                st.divider()
 
-                    with col1:
+                st.subheader(
+                    f"Editar serviço #{id_edicao}"
+                )
+
+                with st.form(
+                    f"formulario_edicao_{id_edicao}"
+                ):
+                    edicao1, edicao2 = st.columns(2)
+
+                    with edicao1:
                         editar_cliente = st.text_input(
                             "Cliente *",
-                            value=str(registro["Cliente"]),
+                            value=str(
+                                registro["Cliente"]
+                            ),
                         )
 
                         editar_data = st.date_input(
@@ -927,22 +1186,28 @@ elif menu == "Gerenciar/Editar Serviços":
                         )
 
                         editar_servico = st.text_area(
-                            "Descrição detalhada",
-                            value=str(registro["Serviço"]),
+                            "Descrição do serviço",
+                            value=str(
+                                registro["Serviço"]
+                            ),
                             height=120,
                         )
 
-                        editar_observacao = st.text_area(
+                        editar_observacoes = st.text_area(
                             "Observações",
-                            value=str(registro["Obs"]),
+                            value=str(
+                                registro["Obs"]
+                            ),
                             height=100,
                         )
 
-                    with col2:
+                    with edicao2:
                         editar_valor = st.number_input(
-                            "Valor bruto (R$) *",
+                            "Valor cobrado (R$) *",
                             min_value=0.0,
-                            value=float(registro["Valor_Bruto"]),
+                            value=float(
+                                registro["Valor_Bruto"]
+                            ),
                             step=50.0,
                             format="%.2f",
                         )
@@ -950,7 +1215,9 @@ elif menu == "Gerenciar/Editar Serviços":
                         editar_materiais = st.number_input(
                             "Materiais (R$)",
                             min_value=0.0,
-                            value=float(registro["Materiais"]),
+                            value=float(
+                                registro["Materiais"]
+                            ),
                             step=10.0,
                             format="%.2f",
                         )
@@ -958,7 +1225,9 @@ elif menu == "Gerenciar/Editar Serviços":
                         editar_mao_obra = st.number_input(
                             "Mão de obra (R$)",
                             min_value=0.0,
-                            value=float(registro["Mão_de_Obra"]),
+                            value=float(
+                                registro["Mão_de_Obra"]
+                            ),
                             step=10.0,
                             format="%.2f",
                         )
@@ -967,33 +1236,42 @@ elif menu == "Gerenciar/Editar Serviços":
                             "Imposto (%)",
                             min_value=0.0,
                             max_value=100.0,
-                            value=float(registro["Imposto_Perc"]),
+                            value=float(
+                                registro["Imposto_Perc"]
+                            ),
                             step=0.1,
                             format="%.2f",
                         )
 
-                    col_salvar, col_cancelar = st.columns(2)
+                    salvar1, salvar2 = st.columns(2)
 
-                    with col_salvar:
-                        salvar_edicao = st.form_submit_button(
-                            "💾 Salvar alterações",
-                            use_container_width=True,
+                    with salvar1:
+                        salvar_edicao = (
+                            st.form_submit_button(
+                                "💾 Salvar alterações",
+                                use_container_width=True,
+                            )
                         )
 
-                    with col_cancelar:
-                        cancelar_edicao = st.form_submit_button(
-                            "Cancelar edição",
-                            use_container_width=True,
+                    with salvar2:
+                        cancelar_edicao = (
+                            st.form_submit_button(
+                                "Cancelar edição",
+                                use_container_width=True,
+                            )
                         )
 
                 if cancelar_edicao:
                     st.session_state.id_edicao = None
+
                     st.rerun()
 
                 if salvar_edicao:
                     editar_cliente = editar_cliente.strip()
                     editar_servico = editar_servico.strip()
-                    editar_observacao = editar_observacao.strip()
+                    editar_observacoes = (
+                        editar_observacoes.strip()
+                    )
 
                     erros_edicao = []
 
@@ -1004,7 +1282,7 @@ elif menu == "Gerenciar/Editar Serviços":
 
                     if editar_valor <= 0:
                         erros_edicao.append(
-                            "O valor bruto deve ser maior que zero."
+                            "O valor deve ser maior que zero."
                         )
 
                     if erros_edicao:
@@ -1028,65 +1306,82 @@ elif menu == "Gerenciar/Editar Serviços":
                         df.at[indice, "Cliente"] = editar_cliente
                         df.at[indice, "Serviço"] = editar_servico
                         df.at[indice, "Valor_Bruto"] = round(
-                            editar_valor, 2
+                            editar_valor,
+                            2,
                         )
                         df.at[indice, "Materiais"] = round(
-                            editar_materiais, 2
+                            editar_materiais,
+                            2,
                         )
                         df.at[indice, "Mão_de_Obra"] = round(
-                            editar_mao_obra, 2
+                            editar_mao_obra,
+                            2,
                         )
                         df.at[indice, "Imposto_Perc"] = round(
-                            editar_imposto, 2
+                            editar_imposto,
+                            2,
                         )
-                        df.at[indice, "Imposto_Valor"] = imposto_valor
-                        df.at[indice, "Despesas_Totais"] = despesas_totais
-                        df.at[indice, "Lucro_Líquido"] = lucro_liquido
+                        df.at[indice, "Imposto_Valor"] = (
+                            imposto_valor
+                        )
+                        df.at[indice, "Despesas_Totais"] = (
+                            despesas_totais
+                        )
+                        df.at[indice, "Lucro_Líquido"] = (
+                            lucro_liquido
+                        )
                         df.at[indice, "Margem_%"] = margem
-                        df.at[indice, "Obs"] = editar_observacao
+                        df.at[indice, "Obs"] = (
+                            editar_observacoes
+                        )
 
                         if salvar_dados(df):
                             st.session_state.df_servicos = df
                             st.session_state.id_edicao = None
 
                             st.success(
-                                f"Registro #{id_edicao} atualizado."
+                                f"Serviço #{id_edicao} atualizado."
                             )
 
                             st.rerun()
 
 
 # ============================================================
-# TELA 4: RELATÓRIOS E EXPORTAÇÃO
+# RELATÓRIOS E EXPORTAÇÃO
 # ============================================================
 
 elif menu == "Relatórios e Exportação":
     st.title("📂 Relatórios e Exportação")
-    st.caption("Filtre os registros e exporte o relatório para Excel ou CSV.")
+
+    st.caption(
+        "Filtre os registros e exporte os dados para Excel ou CSV."
+    )
 
     df = st.session_state.df_servicos.copy()
 
     if df.empty:
-        st.info("Não existem dados para exportar.")
+        st.info(
+            "Não existem dados para exportar."
+        )
 
     else:
         data_minima = min(df["Data"])
         data_maxima = max(df["Data"])
 
-        col1, col2 = st.columns(2)
+        periodo1, periodo2 = st.columns(2)
 
-        with col1:
+        with periodo1:
             data_inicial_exportacao = st.date_input(
-                "De:",
+                "Data inicial",
                 value=data_minima,
                 min_value=data_minima,
                 max_value=data_maxima,
                 key="exportacao_data_inicial",
             )
 
-        with col2:
+        with periodo2:
             data_final_exportacao = st.date_input(
-                "Até:",
+                "Data final",
                 value=data_maxima,
                 min_value=data_minima,
                 max_value=data_maxima,
@@ -1094,7 +1389,10 @@ elif menu == "Relatórios e Exportação":
             )
 
         if data_inicial_exportacao > data_final_exportacao:
-            st.error("A data inicial não pode ser maior que a data final.")
+            st.error(
+                "A data inicial não pode ser maior que a data final."
+            )
+
             st.stop()
 
         df_exportacao = df[
@@ -1108,7 +1406,7 @@ elif menu == "Relatórios e Exportação":
 
         if df_exportacao.empty:
             st.warning(
-                "Nenhum registro foi encontrado no período selecionado."
+                "Nenhum registro foi encontrado no período."
             )
 
         else:
@@ -1116,186 +1414,136 @@ elif menu == "Relatórios e Exportação":
                 df_exportacao["Valor_Bruto"].sum()
             )
 
-            lucro_exportacao = float(
-                df_exportacao["Lucro_Líquido"].sum()
-            )
-
             despesas_exportacao = float(
                 df_exportacao["Despesas_Totais"].sum()
             )
 
-            c1, c2, c3 = st.columns(3)
+            lucro_exportacao = float(
+                df_exportacao["Lucro_Líquido"].sum()
+            )
 
-            c1.metric(
+            resumo1, resumo2, resumo3 = st.columns(3)
+
+            resumo1.metric(
                 "Faturamento",
-                formatar_moeda(faturamento_exportacao),
+                formatar_moeda(
+                    faturamento_exportacao
+                ),
             )
 
-            c2.metric(
+            resumo2.metric(
                 "Despesas",
-                formatar_moeda(despesas_exportacao),
+                formatar_moeda(
+                    despesas_exportacao
+                ),
             )
 
-            c3.metric(
+            resumo3.metric(
                 "Lucro líquido",
-                formatar_moeda(lucro_exportacao),
+                formatar_moeda(
+                    lucro_exportacao
+                ),
             )
 
             st.dataframe(
-                preparar_dataframe_exibicao(df_exportacao),
+                preparar_dataframe_exibicao(
+                    df_exportacao
+                ),
                 use_container_width=True,
                 hide_index=True,
             )
 
-            # ------------------------------------------------
-            # Preparação do Excel
-            # ------------------------------------------------
-
-            df_excel = df_exportacao.copy()
-
-            df_excel["Data"] = pd.to_datetime(
-                df_excel["Data"],
-                errors="coerce",
-            )
-
-            arquivo_excel = io.BytesIO()
-
-            with pd.ExcelWriter(
-                arquivo_excel,
-                engine="xlsxwriter",
-                datetime_format="dd/mm/yyyy",
-            ) as writer:
-                df_excel.to_excel(
-                    writer,
-                    index=False,
-                    sheet_name="Serviços",
+            try:
+                arquivo_excel = gerar_arquivo_excel(
+                    df_exportacao
                 )
 
-                workbook = writer.book
-                worksheet = writer.sheets["Serviços"]
-
-                formato_cabecalho = workbook.add_format(
-                    {
-                        "bold": True,
-                        "font_color": "white",
-                        "bg_color": "#1F4E78",
-                        "border": 1,
-                        "align": "center",
-                    }
+                arquivo_csv = (
+                    df_exportacao
+                    .to_csv(
+                        index=False,
+                        encoding="utf-8-sig",
+                    )
+                    .encode("utf-8-sig")
                 )
 
-                formato_moeda = workbook.add_format(
-                    {
-                        "num_format": 'R$ #,##0.00',
-                    }
+                data_nome_arquivo = (
+                    datetime.now()
+                    .strftime("%Y%m%d_%H%M")
                 )
 
-                formato_percentual = workbook.add_format(
-                    {
-                        "num_format": '0.00"%"',
-                    }
-                )
+                download1, download2 = st.columns(2)
 
-                formato_data = workbook.add_format(
-                    {
-                        "num_format": "dd/mm/yyyy",
-                    }
-                )
-
-                for numero_coluna, nome_coluna in enumerate(df_excel.columns):
-                    worksheet.write(
-                        0,
-                        numero_coluna,
-                        nome_coluna,
-                        formato_cabecalho,
+                with download1:
+                    st.download_button(
+                        label="📥 Baixar relatório em Excel",
+                        data=arquivo_excel,
+                        file_name=(
+                            "relatorio_financeiro_"
+                            f"{data_nome_arquivo}.xlsx"
+                        ),
+                        mime=(
+                            "application/vnd.openxmlformats-"
+                            "officedocument.spreadsheetml.sheet"
+                        ),
+                        use_container_width=True,
                     )
 
-                worksheet.freeze_panes(1, 0)
-                worksheet.autofilter(
-                    0,
-                    0,
-                    len(df_excel),
-                    len(df_excel.columns) - 1,
-                )
+                with download2:
+                    st.download_button(
+                        label="📥 Baixar relatório em CSV",
+                        data=arquivo_csv,
+                        file_name=(
+                            "relatorio_financeiro_"
+                            f"{data_nome_arquivo}.csv"
+                        ),
+                        mime="text/csv",
+                        use_container_width=True,
+                    )
 
-                worksheet.set_column("A:A", 8)
-                worksheet.set_column("B:B", 13, formato_data)
-                worksheet.set_column("C:C", 25)
-                worksheet.set_column("D:D", 40)
-                worksheet.set_column("E:G", 18, formato_moeda)
-                worksheet.set_column("H:H", 15, formato_percentual)
-                worksheet.set_column("I:K", 18, formato_moeda)
-                worksheet.set_column("L:L", 15, formato_percentual)
-                worksheet.set_column("M:M", 35)
-
-            arquivo_excel.seek(0)
-
-            # ------------------------------------------------
-            # Preparação do CSV
-            # ------------------------------------------------
-
-            arquivo_csv = df_exportacao.to_csv(
-                index=False,
-                encoding="utf-8-sig",
-            ).encode("utf-8-sig")
-
-            nome_data = datetime.now().strftime("%Y%m%d_%H%M")
-
-            col_excel, col_csv = st.columns(2)
-
-            with col_excel:
-                st.download_button(
-                    label="📥 Baixar relatório em Excel",
-                    data=arquivo_excel.getvalue(),
-                    file_name=(
-                        f"relatorio_financeiro_{nome_data}.xlsx"
-                    ),
-                    mime=(
-                        "application/vnd.openxmlformats-officedocument."
-                        "spreadsheetml.sheet"
-                    ),
-                    use_container_width=True,
-                )
-
-            with col_csv:
-                st.download_button(
-                    label="📥 Baixar relatório em CSV",
-                    data=arquivo_csv,
-                    file_name=(
-                        f"relatorio_financeiro_{nome_data}.csv"
-                    ),
-                    mime="text/csv",
-                    use_container_width=True,
+            except Exception as erro:
+                st.error(
+                    f"Não foi possível gerar o relatório: {erro}"
                 )
 
         # ----------------------------------------------------
-        # Limpeza do banco de dados
+        # LIMPEZA DO BANCO
         # ----------------------------------------------------
 
         st.divider()
+
         st.subheader("Zona de segurança")
 
         st.warning(
-            "A limpeza do banco de dados remove permanentemente "
+            "A ação abaixo remove permanentemente "
             "todos os serviços cadastrados."
         )
 
-        if st.button("Solicitar limpeza do banco de dados"):
+        if st.button(
+            "Solicitar limpeza do banco de dados"
+        ):
             st.session_state.confirmar_limpeza = True
 
+            st.rerun()
+
         if st.session_state.confirmar_limpeza:
-            confirmacao_texto = st.text_input(
+            texto_confirmacao = st.text_input(
                 'Digite "APAGAR" para confirmar:',
-                key="confirmacao_limpeza_texto",
+                key="texto_confirmacao_limpeza",
             )
 
-            col_confirmar, col_cancelar = st.columns(2)
+            limpar1, limpar2 = st.columns(2)
 
-            with col_confirmar:
+            with limpar1:
                 if st.button(
                     "Excluir todos os dados",
                     type="primary",
-                    disabled=confirmacao_texto.strip().upper() != "APAGAR",
+                    disabled=(
+                        texto_confirmacao
+                        .strip()
+                        .upper()
+                        != "APAGAR"
+                    ),
                     use_container_width=True,
                 ):
                     try:
@@ -1305,24 +1553,27 @@ elif menu == "Relatórios e Exportação":
                         st.session_state.df_servicos = (
                             criar_dataframe_vazio()
                         )
-                        st.session_state.confirmar_limpeza = False
+
                         st.session_state.id_edicao = None
+                        st.session_state.id_exclusao = None
+                        st.session_state.confirmar_limpeza = False
 
                         st.success(
-                            "Todos os registros foram removidos."
+                            "Todos os registros foram excluídos."
                         )
 
                         st.rerun()
 
                     except Exception as erro:
                         st.error(
-                            f"Não foi possível limpar os dados: {erro}"
+                            f"Não foi possível excluir os dados: {erro}"
                         )
 
-            with col_cancelar:
+            with limpar2:
                 if st.button(
                     "Cancelar limpeza",
                     use_container_width=True,
                 ):
                     st.session_state.confirmar_limpeza = False
+
                     st.rerun()
