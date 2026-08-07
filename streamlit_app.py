@@ -62,7 +62,7 @@ if menu == "Novo Serviço":
             st.session_state.servicos.append(novo_item)
             st.success("Serviço registrado com sucesso!")
 
-# --- TELA: DASHBOARD ---
+# --- TELA: DASHBOARD (Versão simplificada sem Plotly) ---
 elif menu == "Dashboard":
     st.header("📊 Dashboard de Faturamento")
     
@@ -72,25 +72,14 @@ elif menu == "Dashboard":
         # Métricas Principais
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Faturamento Total", f"R$ {df['Faturamento'].sum():,.2f}")
-        c2.metric("Total Despesas", f"R$ {(df['Materiais'].sum() + df['Funcionários'].sum() + df['Outras Despesas'].sum()):,.2f}")
+        c2.metric("Total Despesas", f"R$ {(df['Materiais'].sum() + df['Funcionários'].sum()):,.2f}")
         c3.metric("Impostos Totais", f"R$ {df['Impostos'].sum():,.2f}")
-        c4.metric("Resultado Líquido", f"R$ {df['Líquido'].sum():,.2f}", delta=f"{df['Margem %'].mean():.1f}% Margem")
+        c4.metric("Resultado Líquido", f"R$ {df['Líquido'].sum():,.2f}")
 
-        # Gráfico de Faturamento Mensal
+        # Gráfico de Faturamento nativo (Não dá erro de módulo)
         st.subheader("Evolução do Faturamento")
-        df['Mes/Ano'] = df['Data'].apply(lambda x: x.strftime('%m/%Y'))
-        faturamento_mensal = df.groupby('Mes/Ano')['Faturamento'].sum().reset_index()
-        fig = px.bar(faturamento_mensal, x='Mes/Ano', y='Faturamento', color_discrete_sequence=['#00CC96'])
-        st.plotly_chart(fig, use_container_width=True)
+        df_chart = df.set_index('Data')['Faturamento']
+        st.bar_chart(df_chart)
         
     else:
         st.info("Nenhum serviço registrado ainda. Vá em 'Novo Serviço'.")
-
-# --- TELA: HISTÓRICO ---
-elif menu == "Histórico de Serviços":
-    st.header("📜 Histórico Detalhado")
-    if len(st.session_state.servicos) > 0:
-        df = pd.DataFrame(st.session_state.servicos)
-        st.dataframe(df.style.format({"Faturamento": "R$ {:.2f}", "Líquido": "R$ {:.2f}", "Impostos": "R$ {:.2f}"}))
-    else:
-        st.info("Sem dados para exibir.")
