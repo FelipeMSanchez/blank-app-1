@@ -1,85 +1,95 @@
 import streamlit as st
 import pandas as pd
-import plotly.express as px
+import os
 from datetime import datetime
 
-# Configuração da página
-st.set_page_config(page_title="Gestão de Serviços Pro", layout="wide")
+# --- CONFIGURAÇÃO E BANCO DE DADOS ---
+st.set_page_config(page_title="Gestão de Serviços", layout="wide")
 
-# Estilo CSS para parecer com as fotos (Modo Escuro)
-st.markdown("""
-    <style>
-    .main { background-color: #0e1117; }
-    .stMetric { background-color: #1e2130; padding: 15px; border-radius: 10px; border: 1px solid #333; }
-    </style>
-    """, unsafe_allow_html=True)
+# Nome do arquivo onde os dados serão salvos para você não perder nada
+DB_FILE = "meus_servicos.csv"
 
-# Inicializar banco de dados temporário
-if 'servicos' not in st.session_state:
-    st.session_state.servicos = []
+def carregar_dados():
+    if os.path.exists(DB_FILE):
+        return pd.read_csv(DB_FILE)
+    return pd.DataFrame(columns=[
+        "Data", "Cliente", "Serviço", "Faturamento", 
+        "Materiais", "Funcionário", "Imposto", "Líquido"
+    ])
 
-# --- LÓGICA DE NAVEGAÇÃO ---
-menu = st.sidebar.selectbox("Navegação", ["Dashboard", "Novo Serviço", "Histórico de Serviços"])
+def salvar_dados(df):
+    df.to_csv(DB_FILE, index=False)
 
-# --- TELA: NOVO SERVIÇO ---
-if menu == "Novo Serviço":
-    st.header("📋 Registrar Novo Serviço")
-    
-    with st.form("form_servico"):
+# Carregar dados na memória
+if 'df_servicos' not in st.session_state:
+    st.session_state.df_servicos = carregar_dados()
+
+# --- INTERFACE ---
+st.title("🚀 Gestão de Serviços e Lucratividade")
+
+menu = st.sidebar.radio("Navegação", ["Resumo (Dashboard)", "Cadastrar Serviço", "Lista de Serviços"])
+
+# --- TELA 1: CADASTRAR ---
+if menu == "Cadastrar Serviço":
+    st.header("📝 Novo Registro")
+    with st.form("add_form", clear_on_submit=True):
         col1, col2 = st.columns(2)
         with col1:
             cliente = st.text_input("Nome do Cliente")
-            data = st.date_input("Data do Serviço", datetime.now())
-            descricao = st.text_area("Descrição do Serviço")
-        
+            data = st.date_input("Data", datetime.now())
+            servico = st.text_area("Descrição do Serviço")
         with col2:
-            valor_total = st.number_input("Valor Total do Serviço (R$)", min_value=0.0, format="%.2f")
-            imposto_perc = st.number_input("Imposto (%)", min_value=0.0, max_value=100.0, value=6.0)
-            despesa_material = st.number_input("Despesas com Materiais (R$)", min_value=0.0, format="%.2f")
-            despesa_func = st.number_input("Custo com Funcionários/Mão de Obra (R$)", min_value=0.0, format="%.2f")
-            outras_despesas = st.number_input("Outras Despesas (R$)", min_value=0.0, format="%.2f")
-
-        submitted = st.form_submit_button("Salvar Serviço")
+            valor_bruto = st.number_input("Valor Total Cobrado (R$)", min_value=0.0)
+            imp_perc = st.number_input("Imposto (%)", value=6.0)
+            mat_custo = st.number_input("Gasto com Materiais (R$)", min_value=0.0)
+            func_custo = st.number_input("Gasto com Funcionário (R$)", min_value=0.0)
         
-        if submitted:
-            valor_imposto = valor_total * (imposto_perc / 100)
-            custo_total = despesa_material + despesa_func + outras_despesas
-            resultado_liquido = valor_total - valor_imposto - custo_total
-            margem = (resultado_liquido / valor_total * 100) if valor_total > 0 else 0
+        if st.form_submit_button("Salvar Serviço"):
+            imposto_valor = valor_bruto * (imp_perc / 100)
+            liquido = valor_bruto - imposto_valor - mat_custo - func_custo
             
-            novo_item = {
-                "Data": data,
+            novo_dado = pd.DataFrame([{
+                "Data": data.strftime('%Y-%m-%d'),
                 "Cliente": cliente,
-                "Descrição": descricao,
-                "Faturamento": valor_total,
-                "Materiais": despesa_material,
-                "Funcionários": despesa_func,
-                "Outras Despesas": outras_despesas,
-                "Impostos": valor_imposto,
-                "Líquido": resultado_liquido,
-                "Margem %": margem
-            }
-            st.session_state.servicos.append(novo_item)
-            st.success("Serviço registrado com sucesso!")
+                "Serviço": servico,
+                "Faturamento": valor_bruto,
+                "Materiais": mat_custo,
+                "Funcionário": func_custo,
+                "Imposto": imposto_valor,
+                "Líquido": liquido
+            }])
+            
+            st.session_state.df_servicos = pd.concat([st.session_state.df_servicos, novo_dado], ignore_index=True)
+            salvar_dados(st.session_state.df_servicos)
+            st.success("Salvo com sucesso!")
 
-# --- TELA: DASHBOARD (Versão simplificada sem Plotly) ---
-elif menu == "Dashboard":
-    st.header("📊 Dashboard de Faturamento")
-    
-    if len(st.session_state.servicos) > 0:
-        df = pd.DataFrame(st.session_state.servicos)
-        
-        # Métricas Principais
-        c1, c2, c3, c4 = st.columns(4)
+# --- TELA 2: DASHBOARD ---
+elif menu == "Resumo (Dashboard)":
+    df = st.session_state.df_servicos
+    if not df.empty:
+        # Métricas em destaque
+        c1, c2, c3 = st.columns(3)
         c1.metric("Faturamento Total", f"R$ {df['Faturamento'].sum():,.2f}")
-        c2.metric("Total Despesas", f"R$ {(df['Materiais'].sum() + df['Funcionários'].sum()):,.2f}")
-        c3.metric("Impostos Totais", f"R$ {df['Impostos'].sum():,.2f}")
-        c4.metric("Resultado Líquido", f"R$ {df['Líquido'].sum():,.2f}")
+        total_despesas = df['Materiais'].sum() + df['Funcionário'].sum() + df['Imposto'].sum()
+        c2.metric("Despesas Totais", f"R$ {total_despesas:,.2f}")
+        lucro_real = df['Líquido'].sum()
+        c3.metric("Lucro Real Final", f"R$ {lucro_real:,.2f}")
 
-        # Gráfico de Faturamento nativo (Não dá erro de módulo)
+        # Gráfico Simples (Não precisa de biblioteca extra)
         st.subheader("Evolução do Faturamento")
-        df_chart = df.set_index('Data')['Faturamento']
-        st.bar_chart(df_chart)
-        
+        # Agrupar por data para o gráfico
+        chart_data = df.groupby("Data")["Faturamento"].sum()
+        st.bar_chart(chart_data)
     else:
-        st.info("Nenhum serviço registrado ainda. Vá em 'Novo Serviço'.")
+        st.warning("Ainda não há dados cadastrados.")
+
+# --- TELA 3: LISTA ---
+elif menu == "Lista de Serviços":
+    st.header("📋 Histórico Completo")
+    st.dataframe(st.session_state.df_servicos, use_container_width=True)
+    
+    if st.button("Limpar Todos os Dados"):
+        if os.path.exists(DB_FILE):
+            os.remove(DB_FILE)
+        st.session_state.df_servicos = carregar_dados()
+        st.rerun()
