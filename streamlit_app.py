@@ -1,4 +1,3 @@
-import io
 import os
 from datetime import date, datetime
 
@@ -19,7 +18,7 @@ st.set_page_config(
 
 
 # ============================================================
-# CONFIGURAÇÕES GERAIS
+# CONFIGURAÇÕES DO SISTEMA
 # ============================================================
 
 DB_FILE = "base_dados_servicos.csv"
@@ -54,11 +53,11 @@ COLUNAS_NUMERICAS = [
 
 
 # ============================================================
-# FUNÇÕES
+# FUNÇÕES AUXILIARES
 # ============================================================
 
 def criar_dataframe_vazio():
-    """Cria uma tabela vazia com todas as colunas necessárias."""
+    """Cria uma tabela vazia com todas as colunas."""
     return pd.DataFrame(columns=COLUNAS)
 
 
@@ -86,14 +85,16 @@ def calcular_metricas(
     mao_obra,
     imposto_percentual,
 ):
-    """Calcula imposto, despesas, lucro líquido e margem."""
+    """Calcula imposto, despesas, lucro e margem."""
     valor_bruto = float(valor_bruto)
     materiais = float(materiais)
     mao_obra = float(mao_obra)
     imposto_percentual = float(imposto_percentual)
 
     imposto_valor = (
-        valor_bruto * imposto_percentual / 100
+        valor_bruto
+        * imposto_percentual
+        / 100
     )
 
     despesas_totais = (
@@ -103,13 +104,16 @@ def calcular_metricas(
     )
 
     lucro_liquido = (
-        valor_bruto - despesas_totais
+        valor_bruto
+        - despesas_totais
     )
 
     if valor_bruto > 0:
         margem = (
-            lucro_liquido / valor_bruto
-        ) * 100
+            lucro_liquido
+            / valor_bruto
+            * 100
+        )
     else:
         margem = 0
 
@@ -122,7 +126,7 @@ def calcular_metricas(
 
 
 def carregar_dados():
-    """Carrega e prepara os dados armazenados no CSV."""
+    """Carrega os dados do arquivo CSV."""
     if not os.path.exists(DB_FILE):
         return criar_dataframe_vazio()
 
@@ -135,21 +139,18 @@ def carregar_dados():
         if df.empty:
             return criar_dataframe_vazio()
 
-        # Compatibilidade com arquivos criados
-        # por versões anteriores do aplicativo.
-        nomes_antigos = {
-            "Serviço": "Servico",
-            "Mão_de_Obra": "Mao_de_Obra",
-            "Lucro_Líquido": "Lucro_Liquido",
-            "Margem_%": "Margem_Perc",
-            "Obs": "Observacoes",
-        }
-
+        # Compatibilidade com nomes usados em versões anteriores.
         df = df.rename(
-            columns=nomes_antigos
+            columns={
+                "Serviço": "Servico",
+                "Mão_de_Obra": "Mao_de_Obra",
+                "Lucro_Líquido": "Lucro_Liquido",
+                "Margem_%": "Margem_Perc",
+                "Obs": "Observacoes",
+            }
         )
 
-        # Cria colunas que estejam faltando.
+        # Cria eventuais colunas ausentes.
         for coluna in COLUNAS:
             if coluna not in df.columns:
                 if coluna in [
@@ -163,18 +164,17 @@ def carregar_dados():
 
         df = df[COLUNAS].copy()
 
-        # Converte datas.
+        # Conversão das datas.
         df["Data"] = pd.to_datetime(
             df["Data"],
             errors="coerce",
         ).dt.date
 
-        # Remove registros com data inválida.
         df = df.dropna(
             subset=["Data"]
         ).copy()
 
-        # Converte colunas numéricas.
+        # Conversão dos campos numéricos.
         for coluna in COLUNAS_NUMERICAS:
             df[coluna] = pd.to_numeric(
                 df[coluna],
@@ -183,7 +183,7 @@ def carregar_dados():
 
         df["ID"] = df["ID"].astype(int)
 
-        # Converte campos de texto.
+        # Conversão dos campos de texto.
         for coluna in [
             "Cliente",
             "Servico",
@@ -202,14 +202,14 @@ def carregar_dados():
 
     except Exception as erro:
         st.error(
-            f"Erro ao carregar os dados: {erro}"
+            f"Não foi possível carregar os dados: {erro}"
         )
 
         return criar_dataframe_vazio()
 
 
 def salvar_dados(df):
-    """Salva os dados no arquivo CSV."""
+    """Salva os registros no arquivo CSV."""
     try:
         df_salvar = df.copy()
 
@@ -229,14 +229,14 @@ def salvar_dados(df):
 
     except Exception as erro:
         st.error(
-            f"Erro ao salvar os dados: {erro}"
+            f"Não foi possível salvar os dados: {erro}"
         )
 
         return False
 
 
 def gerar_novo_id(df):
-    """Gera um novo ID sequencial."""
+    """Gera um novo ID para o serviço."""
     if df.empty:
         return 1
 
@@ -252,7 +252,7 @@ def gerar_novo_id(df):
 
 
 def preparar_exibicao(df):
-    """Prepara os registros para exibição no Streamlit."""
+    """Prepara os registros para exibição."""
     exibicao = df.copy()
 
     if exibicao.empty:
@@ -281,14 +281,16 @@ def preparar_exibicao(df):
     exibicao["Imposto_Perc"] = (
         exibicao["Imposto_Perc"]
         .apply(
-            lambda valor: f"{float(valor):.2f}%"
+            lambda valor:
+            f"{float(valor):.2f}%"
         )
     )
 
     exibicao["Margem_Perc"] = (
         exibicao["Margem_Perc"]
         .apply(
-            lambda valor: f"{float(valor):.2f}%"
+            lambda valor:
+            f"{float(valor):.2f}%"
         )
     )
 
@@ -309,34 +311,40 @@ def preparar_exibicao(df):
     return exibicao
 
 
-arquivo_csv = (
-    df_exportacao
-    .to_csv(
-        index=False,
-        encoding="utf-8-sig",
+def gerar_csv(df):
+    """Gera o relatório CSV compatível com Excel."""
+    exportacao = df.copy()
+
+    exportacao["Data"] = pd.to_datetime(
+        exportacao["Data"],
+        errors="coerce",
+    ).dt.strftime("%d/%m/%Y")
+
+    exportacao = exportacao.rename(
+        columns={
+            "Servico": "Serviço",
+            "Valor_Bruto": "Valor Bruto",
+            "Mao_de_Obra": "Mão de Obra",
+            "Imposto_Perc": "Imposto %",
+            "Imposto_Valor": "Valor do Imposto",
+            "Despesas_Totais": "Despesas Totais",
+            "Lucro_Liquido": "Lucro Líquido",
+            "Margem_Perc": "Margem %",
+            "Observacoes": "Observações",
+        }
     )
-    .encode("utf-8-sig")
-)
 
-data_nome_arquivo = (
-    datetime.now()
-    .strftime("%Y%m%d_%H%M")
-)
+    texto_csv = exportacao.to_csv(
+        index=False,
+        sep=";",
+        decimal=",",
+    )
 
-st.download_button(
-    label="📥 Baixar relatório em CSV",
-    data=arquivo_csv,
-    file_name=(
-        "relatorio_financeiro_"
-        f"{data_nome_arquivo}.csv"
-    ),
-    mime="text/csv",
-    use_container_width=True,
-)
+    return texto_csv.encode("utf-8-sig")
 
 
 # ============================================================
-# ESTADO DA APLICAÇÃO
+# INICIALIZAÇÃO DO ESTADO
 # ============================================================
 
 if "df_servicos" not in st.session_state:
@@ -400,7 +408,7 @@ if menu == "Dashboard Geral":
 
     st.caption(
         "Acompanhe o faturamento, as despesas "
-        "e o lucro dos serviços realizados."
+        "e o lucro dos serviços."
     )
 
     df = st.session_state.df_servicos.copy()
@@ -495,9 +503,7 @@ if menu == "Dashboard Geral":
         )
 
         if faturamento > 0:
-            margem = (
-                lucro / faturamento
-            ) * 100
+            margem = lucro / faturamento * 100
         else:
             margem = 0
 
@@ -561,7 +567,8 @@ if menu == "Dashboard Geral":
 
             if evolucao.empty:
                 st.info(
-                    "Não existem dados para o gráfico."
+                    "Não existem dados "
+                    "para este gráfico."
                 )
             else:
                 st.line_chart(
@@ -574,7 +581,7 @@ if menu == "Dashboard Geral":
                 "Composição das despesas"
             )
 
-            custos = pd.DataFrame(
+            composicao = pd.DataFrame(
                 {
                     "Categoria": [
                         "Materiais",
@@ -597,19 +604,19 @@ if menu == "Dashboard Geral":
                 }
             )
 
-            custos = custos.set_index(
+            composicao = composicao.set_index(
                 "Categoria"
             )
 
-            if custos["Valor"].sum() > 0:
+            if composicao["Valor"].sum() > 0:
                 st.bar_chart(
-                    custos,
+                    composicao,
                     use_container_width=True,
                 )
             else:
                 st.info(
                     "Não existem despesas "
-                    "para o gráfico."
+                    "para este gráfico."
                 )
 
         st.divider()
@@ -617,9 +624,7 @@ if menu == "Dashboard Geral":
         grafico3, grafico4 = st.columns(2)
 
         with grafico3:
-            st.subheader(
-                "Lucro por serviço"
-            )
+            st.subheader("Lucro por serviço")
 
             lucro_servico = df_filtrado[
                 [
@@ -651,7 +656,7 @@ if menu == "Dashboard Geral":
                 "Faturamento por cliente"
             )
 
-            por_cliente = (
+            faturamento_cliente = (
                 df_filtrado
                 .groupby("Cliente")[
                     ["Valor_Bruto"]
@@ -664,15 +669,13 @@ if menu == "Dashboard Geral":
             )
 
             st.bar_chart(
-                por_cliente,
+                faturamento_cliente,
                 use_container_width=True,
             )
 
         st.divider()
 
-        st.subheader(
-            "Registros recentes"
-        )
+        st.subheader("Registros recentes")
 
         registros_recentes = (
             df_filtrado
@@ -693,7 +696,7 @@ if menu == "Dashboard Geral":
 
 
 # ============================================================
-# LANÇAR NOVO SERVIÇO
+# CADASTRO
 # ============================================================
 
 elif menu == "Lançar Novo Serviço":
@@ -875,14 +878,9 @@ elif menu == "Lançar Novo Serviço":
                     f"{margem:.2f}%",
                 )
 
-                if lucro_liquido < 0:
-                    st.warning(
-                        "Este serviço apresentou prejuízo."
-                    )
-
 
 # ============================================================
-# GERENCIAR SERVIÇOS
+# GERENCIAMENTO
 # ============================================================
 
 elif menu == "Gerenciar Serviços":
@@ -899,8 +897,7 @@ elif menu == "Gerenciar Serviços":
         busca = st.text_input(
             "Pesquisar",
             placeholder=(
-                "Digite o cliente, serviço, "
-                "observação ou ID"
+                "Cliente, serviço, observação ou ID"
             ),
         ).strip()
 
@@ -963,7 +960,7 @@ elif menu == "Gerenciar Serviços":
 
         id_selecionado = st.selectbox(
             "Selecione o serviço",
-            options=ids_disponiveis,
+            ids_disponiveis,
             format_func=(
                 lambda valor:
                 f"Serviço #{valor}"
@@ -974,7 +971,7 @@ elif menu == "Gerenciar Serviços":
 
         with botao1:
             if st.button(
-                "✏️ Editar serviço",
+                "✏️ Editar",
                 use_container_width=True,
             ):
                 st.session_state.id_edicao = (
@@ -987,7 +984,7 @@ elif menu == "Gerenciar Serviços":
 
         with botao2:
             if st.button(
-                "🗑️ Excluir serviço",
+                "🗑️ Excluir",
                 use_container_width=True,
             ):
                 st.session_state.id_exclusao = (
@@ -1008,16 +1005,13 @@ elif menu == "Gerenciar Serviços":
             )
 
             st.warning(
-                f"Você está prestes a excluir "
-                f"o serviço #{id_exclusao}."
+                f"Confirme a exclusão "
+                f"do serviço #{id_exclusao}."
             )
 
-            confirmar_exclusao = st.checkbox(
+            confirmar = st.checkbox(
                 "Confirmo a exclusão permanente.",
-                key=(
-                    f"confirmar_exclusao_"
-                    f"{id_exclusao}"
-                ),
+                key=f"excluir_{id_exclusao}",
             )
 
             excluir1, excluir2 = st.columns(2)
@@ -1026,7 +1020,7 @@ elif menu == "Gerenciar Serviços":
                 if st.button(
                     "Confirmar exclusão",
                     type="primary",
-                    disabled=not confirmar_exclusao,
+                    disabled=not confirmar,
                     use_container_width=True,
                 ):
                     df_atualizado = df[
@@ -1044,11 +1038,6 @@ elif menu == "Gerenciar Serviços":
                         )
 
                         st.session_state.id_exclusao = None
-
-                        st.success(
-                            f"Serviço #{id_exclusao} "
-                            "excluído."
-                        )
 
                         st.rerun()
 
@@ -1160,23 +1149,23 @@ elif menu == "Gerenciar Serviços":
                             format="%.2f",
                         )
 
-                    botao_salvar_edicao = (
+                    salvar_edicao = (
                         st.form_submit_button(
                             "💾 Salvar alterações"
                         )
                     )
 
-                    botao_cancelar_edicao = (
+                    cancelar_edicao = (
                         st.form_submit_button(
                             "Cancelar"
                         )
                     )
 
-                if botao_cancelar_edicao:
+                if cancelar_edicao:
                     st.session_state.id_edicao = None
                     st.rerun()
 
-                if botao_salvar_edicao:
+                if salvar_edicao:
                     editar_cliente = (
                         editar_cliente.strip()
                     )
@@ -1188,7 +1177,7 @@ elif menu == "Gerenciar Serviços":
 
                     elif editar_valor <= 0:
                         st.error(
-                            "O valor cobrado deve ser "
+                            "O valor deve ser "
                             "maior que zero."
                         )
 
@@ -1266,68 +1255,73 @@ elif menu == "Gerenciar Serviços":
 
 
 # ============================================================
-# RELATÓRIOS E EXPORTAÇÃO
+# RELATÓRIOS
 # ============================================================
 
 elif menu == "Relatórios e Exportação":
     st.title("📂 Relatórios e Exportação")
 
-    st.caption(
-        "Selecione o período e exporte os registros em CSV."
-    )
-
     df = st.session_state.df_servicos.copy()
 
     if df.empty:
-        st.info("Não existem dados para exportar.")
+        st.info(
+            "Não existem dados para exportar."
+        )
 
     else:
-        # Garante que a coluna Data está no formato correto.
         df["Data"] = pd.to_datetime(
             df["Data"],
             errors="coerce",
         ).dt.date
 
-        # Remove registros com data inválida.
-        df = df.dropna(subset=["Data"]).copy()
+        df = df.dropna(
+            subset=["Data"]
+        ).copy()
 
         if df.empty:
             st.warning(
-                "Não existem registros com datas válidas."
+                "Não existem registros "
+                "com datas válidas."
             )
 
         else:
             data_minima = min(df["Data"])
             data_maxima = max(df["Data"])
 
-            coluna_data1, coluna_data2 = st.columns(2)
+            periodo1, periodo2 = st.columns(2)
 
-            with coluna_data1:
-                data_inicial_relatorio = st.date_input(
-                    "Data inicial",
-                    value=data_minima,
-                    min_value=data_minima,
-                    max_value=data_maxima,
-                    key="relatorio_data_inicial",
+            with periodo1:
+                data_inicial_relatorio = (
+                    st.date_input(
+                        "Data inicial",
+                        value=data_minima,
+                        min_value=data_minima,
+                        max_value=data_maxima,
+                        key="relatorio_data_inicial",
+                    )
                 )
 
-            with coluna_data2:
-                data_final_relatorio = st.date_input(
-                    "Data final",
-                    value=data_maxima,
-                    min_value=data_minima,
-                    max_value=data_maxima,
-                    key="relatorio_data_final",
+            with periodo2:
+                data_final_relatorio = (
+                    st.date_input(
+                        "Data final",
+                        value=data_maxima,
+                        min_value=data_minima,
+                        max_value=data_maxima,
+                        key="relatorio_data_final",
+                    )
                 )
 
-            if data_inicial_relatorio > data_final_relatorio:
+            if (
+                data_inicial_relatorio
+                > data_final_relatorio
+            ):
                 st.error(
-                    "A data inicial não pode ser maior "
-                    "que a data final."
+                    "A data inicial não pode ser "
+                    "maior que a data final."
                 )
 
             else:
-                # A variável é criada antes de ser utilizada.
                 df_exportacao = df[
                     (
                         df["Data"]
@@ -1347,7 +1341,7 @@ elif menu == "Relatórios e Exportação":
 
                 if df_exportacao.empty:
                     st.warning(
-                        "Nenhum registro foi encontrado "
+                        "Nenhum registro encontrado "
                         "no período selecionado."
                     )
 
@@ -1370,38 +1364,34 @@ elif menu == "Relatórios e Exportação":
                         ].sum()
                     )
 
-                    quantidade_relatorio = len(
-                        df_exportacao
-                    )
-
-                    metrica1, metrica2, metrica3, metrica4 = (
+                    resumo1, resumo2, resumo3, resumo4 = (
                         st.columns(4)
                     )
 
-                    metrica1.metric(
+                    resumo1.metric(
                         "Faturamento",
                         formatar_moeda(
                             faturamento_relatorio
                         ),
                     )
 
-                    metrica2.metric(
+                    resumo2.metric(
                         "Despesas",
                         formatar_moeda(
                             despesas_relatorio
                         ),
                     )
 
-                    metrica3.metric(
+                    resumo3.metric(
                         "Lucro líquido",
                         formatar_moeda(
                             lucro_relatorio
                         ),
                     )
 
-                    metrica4.metric(
+                    resumo4.metric(
                         "Serviços",
-                        quantidade_relatorio,
+                        len(df_exportacao),
                     )
 
                     st.divider()
@@ -1418,38 +1408,9 @@ elif menu == "Relatórios e Exportação":
                         hide_index=True,
                     )
 
-                    # Prepara uma cópia para o arquivo CSV.
-                    df_csv = df_exportacao.copy()
-
-                    # Formata a data para o padrão brasileiro.
-                    df_csv["Data"] = pd.to_datetime(
-                        df_csv["Data"],
-                        errors="coerce",
-                    ).dt.strftime("%d/%m/%Y")
-
-                    # Renomeia as colunas no arquivo exportado.
-                    df_csv = df_csv.rename(
-                        columns={
-                            "Servico": "Serviço",
-                            "Valor_Bruto": "Valor Bruto",
-                            "Mao_de_Obra": "Mão de Obra",
-                            "Imposto_Perc": "Imposto %",
-                            "Imposto_Valor": "Valor do Imposto",
-                            "Despesas_Totais": "Despesas Totais",
-                            "Lucro_Liquido": "Lucro Líquido",
-                            "Margem_Perc": "Margem %",
-                            "Observacoes": "Observações",
-                        }
+                    arquivo_csv = gerar_csv(
+                        df_exportacao
                     )
-
-                    # O separador ponto e vírgula facilita
-                    # a abertura no Excel em português.
-                    arquivo_csv = df_csv.to_csv(
-                        index=False,
-                        sep=";",
-                        decimal=",",
-                        encoding="utf-8-sig",
-                    ).encode("utf-8-sig")
 
                     data_nome_arquivo = (
                         datetime.now()
@@ -1457,7 +1418,9 @@ elif menu == "Relatórios e Exportação":
                     )
 
                     st.download_button(
-                        label="📥 Baixar relatório em CSV",
+                        label=(
+                            "📥 Baixar relatório em CSV"
+                        ),
                         data=arquivo_csv,
                         file_name=(
                             "relatorio_financeiro_"
@@ -1467,37 +1430,30 @@ elif menu == "Relatórios e Exportação":
                         use_container_width=True,
                     )
 
-        # ====================================================
-        # LIMPEZA DO BANCO DE DADOS
-        # ====================================================
-
         st.divider()
 
         st.subheader("Zona de segurança")
 
         st.warning(
-            "A operação abaixo exclui permanentemente "
-            "todos os serviços cadastrados."
+            "Esta operação exclui permanentemente "
+            "todos os registros."
         )
 
         if st.button(
-            "Solicitar limpeza do banco de dados",
-            use_container_width=True,
+            "Solicitar limpeza do banco"
         ):
             st.session_state.confirmar_limpeza = True
             st.rerun()
 
         if st.session_state.confirmar_limpeza:
             texto_confirmacao = st.text_input(
-                'Digite "APAGAR" para confirmar:',
-                key="confirmacao_apagar_banco",
+                'Digite "APAGAR" para confirmar',
+                key="texto_limpeza",
             )
 
-            coluna_limpar1, coluna_limpar2 = (
-                st.columns(2)
-            )
+            limpeza1, limpeza2 = st.columns(2)
 
-            with coluna_limpar1:
+            with limpeza1:
                 if st.button(
                     "Excluir todos os dados",
                     type="primary",
@@ -1521,10 +1477,6 @@ elif menu == "Relatórios e Exportação":
                         st.session_state.id_exclusao = None
                         st.session_state.confirmar_limpeza = False
 
-                        st.success(
-                            "Todos os registros foram excluídos."
-                        )
-
                         st.rerun()
 
                     except Exception as erro:
@@ -1533,7 +1485,7 @@ elif menu == "Relatórios e Exportação":
                             f"os dados: {erro}"
                         )
 
-            with coluna_limpar2:
+            with limpeza2:
                 if st.button(
                     "Cancelar limpeza",
                     use_container_width=True,
