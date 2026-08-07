@@ -309,108 +309,30 @@ def preparar_exibicao(df):
     return exibicao
 
 
-def gerar_excel(df):
-    """Gera o relatório Excel utilizando openpyxl."""
-    arquivo = io.BytesIO()
-
-    df_excel = df.copy()
-
-    df_excel["Data"] = pd.to_datetime(
-        df_excel["Data"],
-        errors="coerce",
+arquivo_csv = (
+    df_exportacao
+    .to_csv(
+        index=False,
+        encoding="utf-8-sig",
     )
+    .encode("utf-8-sig")
+)
 
-    df_excel = df_excel.rename(
-        columns={
-            "Servico": "Serviço",
-            "Valor_Bruto": "Valor Bruto",
-            "Mao_de_Obra": "Mão de Obra",
-            "Imposto_Perc": "Imposto %",
-            "Imposto_Valor": "Valor do Imposto",
-            "Despesas_Totais": "Despesas Totais",
-            "Lucro_Liquido": "Lucro Líquido",
-            "Margem_Perc": "Margem %",
-            "Observacoes": "Observações",
-        }
-    )
+data_nome_arquivo = (
+    datetime.now()
+    .strftime("%Y%m%d_%H%M")
+)
 
-    with pd.ExcelWriter(
-        arquivo,
-        engine="openpyxl",
-        datetime_format="DD/MM/YYYY",
-    ) as writer:
-        df_excel.to_excel(
-            writer,
-            index=False,
-            sheet_name="Serviços",
-        )
-
-        planilha = writer.sheets["Serviços"]
-
-        # Congela o cabeçalho.
-        planilha.freeze_panes = "A2"
-
-        # Ativa os filtros.
-        planilha.auto_filter.ref = (
-            planilha.dimensions
-        )
-
-        # Ajusta automaticamente a largura.
-        for coluna in planilha.columns:
-            letra_coluna = (
-                coluna[0].column_letter
-            )
-
-            maior_tamanho = 0
-
-            for celula in coluna:
-                valor = celula.value
-
-                if valor is None:
-                    tamanho = 0
-                else:
-                    tamanho = len(str(valor))
-
-                maior_tamanho = max(
-                    maior_tamanho,
-                    tamanho,
-                )
-
-            largura = min(
-                max(maior_tamanho + 2, 12),
-                45,
-            )
-
-            planilha.column_dimensions[
-                letra_coluna
-            ].width = largura
-
-        # Formatação da coluna de data.
-        for celula in planilha["B"][1:]:
-            celula.number_format = "DD/MM/YYYY"
-
-        # Formatação monetária.
-        for letra_coluna in [
-            "E",
-            "F",
-            "G",
-            "I",
-            "J",
-            "K",
-        ]:
-            for celula in planilha[letra_coluna][1:]:
-                celula.number_format = (
-                    '"R$" #,##0.00'
-                )
-
-        # Imposto e margem são armazenados de 0 a 100.
-        for letra_coluna in ["H", "L"]:
-            for celula in planilha[letra_coluna][1:]:
-                celula.number_format = '0.00"%"'
-
-    arquivo.seek(0)
-
-    return arquivo.getvalue()
+st.download_button(
+    label="📥 Baixar relatório em CSV",
+    data=arquivo_csv,
+    file_name=(
+        "relatorio_financeiro_"
+        f"{data_nome_arquivo}.csv"
+    ),
+    mime="text/csv",
+    use_container_width=True,
+)
 
 
 # ============================================================
