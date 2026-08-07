@@ -1272,164 +1272,192 @@ elif menu == "Gerenciar Serviços":
 elif menu == "Relatórios e Exportação":
     st.title("📂 Relatórios e Exportação")
 
+    st.caption(
+        "Selecione o período e exporte os registros em CSV."
+    )
+
     df = st.session_state.df_servicos.copy()
 
     if df.empty:
-        st.info(
-            "Não existem dados para exportar."
-        )
+        st.info("Não existem dados para exportar.")
 
     else:
-        data_minima = min(df["Data"])
-        data_maxima = max(df["Data"])
+        # Garante que a coluna Data está no formato correto.
+        df["Data"] = pd.to_datetime(
+            df["Data"],
+            errors="coerce",
+        ).dt.date
 
-        periodo1, periodo2 = st.columns(2)
+        # Remove registros com data inválida.
+        df = df.dropna(subset=["Data"]).copy()
 
-        with periodo1:
-            data_inicial_relatorio = (
-                st.date_input(
+        if df.empty:
+            st.warning(
+                "Não existem registros com datas válidas."
+            )
+
+        else:
+            data_minima = min(df["Data"])
+            data_maxima = max(df["Data"])
+
+            coluna_data1, coluna_data2 = st.columns(2)
+
+            with coluna_data1:
+                data_inicial_relatorio = st.date_input(
                     "Data inicial",
                     value=data_minima,
                     min_value=data_minima,
                     max_value=data_maxima,
                     key="relatorio_data_inicial",
                 )
-            )
 
-        with periodo2:
-            data_final_relatorio = (
-                st.date_input(
+            with coluna_data2:
+                data_final_relatorio = st.date_input(
                     "Data final",
                     value=data_maxima,
                     min_value=data_minima,
                     max_value=data_maxima,
                     key="relatorio_data_final",
                 )
-            )
 
-        if (
-            data_inicial_relatorio
-            > data_final_relatorio
-        ):
-            st.error(
-                "A data inicial não pode ser "
-                "maior que a data final."
-            )
-
-            st.stop()
-
-        df_exportacao = df[
-            (
-                df["Data"]
-                >= data_inicial_relatorio
-            )
-            &
-            (
-                df["Data"]
-                <= data_final_relatorio
-            )
-        ].copy()
-
-        st.write(
-            f"Registros encontrados: "
-            f"**{len(df_exportacao)}**"
-        )
-
-        if df_exportacao.empty:
-            st.warning(
-                "Nenhum registro encontrado "
-                "no período selecionado."
-            )
-
-        else:
-            faturamento_relatorio = float(
-                df_exportacao[
-                    "Valor_Bruto"
-                ].sum()
-            )
-
-            despesas_relatorio = float(
-                df_exportacao[
-                    "Despesas_Totais"
-                ].sum()
-            )
-
-            lucro_relatorio = float(
-                df_exportacao[
-                    "Lucro_Liquido"
-                ].sum()
-            )
-
-            resumo1, resumo2, resumo3 = st.columns(3)
-
-            resumo1.metric(
-                "Faturamento",
-                formatar_moeda(
-                    faturamento_relatorio
-                ),
-            )
-
-            resumo2.metric(
-                "Despesas",
-                formatar_moeda(
-                    despesas_relatorio
-                ),
-            )
-
-            resumo3.metric(
-                "Lucro líquido",
-                formatar_moeda(
-                    lucro_relatorio
-                ),
-            )
-
-            st.dataframe(
-                preparar_exibicao(
-                    df_exportacao
-                ),
-                use_container_width=True,
-                hide_index=True,
-            )
-
-            try:
-                arquivo_excel = gerar_excel(
-                    df_exportacao
+            if data_inicial_relatorio > data_final_relatorio:
+                st.error(
+                    "A data inicial não pode ser maior "
+                    "que a data final."
                 )
 
-                arquivo_csv = (
-                    df_exportacao
-                    .to_csv(
-                        index=False,
-                        encoding="utf-8-sig",
+            else:
+                # A variável é criada antes de ser utilizada.
+                df_exportacao = df[
+                    (
+                        df["Data"]
+                        >= data_inicial_relatorio
                     )
-                    .encode("utf-8-sig")
+                    &
+                    (
+                        df["Data"]
+                        <= data_final_relatorio
+                    )
+                ].copy()
+
+                st.write(
+                    f"Registros encontrados: "
+                    f"**{len(df_exportacao)}**"
                 )
 
-                data_nome_arquivo = (
-                    datetime.now()
-                    .strftime("%Y%m%d_%H%M")
-                )
+                if df_exportacao.empty:
+                    st.warning(
+                        "Nenhum registro foi encontrado "
+                        "no período selecionado."
+                    )
 
-                download1, download2 = st.columns(2)
+                else:
+                    faturamento_relatorio = float(
+                        df_exportacao[
+                            "Valor_Bruto"
+                        ].sum()
+                    )
 
-                with download1:
-                    st.download_button(
-                        label="📥 Baixar Excel",
-                        data=arquivo_excel,
-                        file_name=(
-                            "relatorio_financeiro_"
-                            f"{data_nome_arquivo}.xlsx"
+                    despesas_relatorio = float(
+                        df_exportacao[
+                            "Despesas_Totais"
+                        ].sum()
+                    )
+
+                    lucro_relatorio = float(
+                        df_exportacao[
+                            "Lucro_Liquido"
+                        ].sum()
+                    )
+
+                    quantidade_relatorio = len(
+                        df_exportacao
+                    )
+
+                    metrica1, metrica2, metrica3, metrica4 = (
+                        st.columns(4)
+                    )
+
+                    metrica1.metric(
+                        "Faturamento",
+                        formatar_moeda(
+                            faturamento_relatorio
                         ),
-                        mime=(
-                            "application/vnd.openxmlformats-"
-                            "officedocument.spreadsheetml.sheet"
+                    )
+
+                    metrica2.metric(
+                        "Despesas",
+                        formatar_moeda(
+                            despesas_relatorio
+                        ),
+                    )
+
+                    metrica3.metric(
+                        "Lucro líquido",
+                        formatar_moeda(
+                            lucro_relatorio
+                        ),
+                    )
+
+                    metrica4.metric(
+                        "Serviços",
+                        quantidade_relatorio,
+                    )
+
+                    st.divider()
+
+                    st.subheader(
+                        "Prévia do relatório"
+                    )
+
+                    st.dataframe(
+                        preparar_exibicao(
+                            df_exportacao
                         ),
                         use_container_width=True,
+                        hide_index=True,
                     )
 
-                with download2:
+                    # Prepara uma cópia para o arquivo CSV.
+                    df_csv = df_exportacao.copy()
+
+                    # Formata a data para o padrão brasileiro.
+                    df_csv["Data"] = pd.to_datetime(
+                        df_csv["Data"],
+                        errors="coerce",
+                    ).dt.strftime("%d/%m/%Y")
+
+                    # Renomeia as colunas no arquivo exportado.
+                    df_csv = df_csv.rename(
+                        columns={
+                            "Servico": "Serviço",
+                            "Valor_Bruto": "Valor Bruto",
+                            "Mao_de_Obra": "Mão de Obra",
+                            "Imposto_Perc": "Imposto %",
+                            "Imposto_Valor": "Valor do Imposto",
+                            "Despesas_Totais": "Despesas Totais",
+                            "Lucro_Liquido": "Lucro Líquido",
+                            "Margem_Perc": "Margem %",
+                            "Observacoes": "Observações",
+                        }
+                    )
+
+                    # O separador ponto e vírgula facilita
+                    # a abertura no Excel em português.
+                    arquivo_csv = df_csv.to_csv(
+                        index=False,
+                        sep=";",
+                        decimal=",",
+                        encoding="utf-8-sig",
+                    ).encode("utf-8-sig")
+
+                    data_nome_arquivo = (
+                        datetime.now()
+                        .strftime("%Y%m%d_%H%M")
+                    )
+
                     st.download_button(
-                        label="📥 Baixar CSV",
+                        label="📥 Baixar relatório em CSV",
                         data=arquivo_csv,
                         file_name=(
                             "relatorio_financeiro_"
@@ -1439,35 +1467,37 @@ elif menu == "Relatórios e Exportação":
                         use_container_width=True,
                     )
 
-            except Exception as erro:
-                st.error(
-                    "Não foi possível gerar "
-                    f"o relatório: {erro}"
-                )
+        # ====================================================
+        # LIMPEZA DO BANCO DE DADOS
+        # ====================================================
 
         st.divider()
 
         st.subheader("Zona de segurança")
 
         st.warning(
-            "A operação abaixo exclui "
-            "permanentemente todos os dados."
+            "A operação abaixo exclui permanentemente "
+            "todos os serviços cadastrados."
         )
 
         if st.button(
-            "Solicitar limpeza do banco"
+            "Solicitar limpeza do banco de dados",
+            use_container_width=True,
         ):
             st.session_state.confirmar_limpeza = True
             st.rerun()
 
         if st.session_state.confirmar_limpeza:
             texto_confirmacao = st.text_input(
-                'Digite "APAGAR" para confirmar'
+                'Digite "APAGAR" para confirmar:',
+                key="confirmacao_apagar_banco",
             )
 
-            limpeza1, limpeza2 = st.columns(2)
+            coluna_limpar1, coluna_limpar2 = (
+                st.columns(2)
+            )
 
-            with limpeza1:
+            with coluna_limpar1:
                 if st.button(
                     "Excluir todos os dados",
                     type="primary",
@@ -1492,19 +1522,18 @@ elif menu == "Relatórios e Exportação":
                         st.session_state.confirmar_limpeza = False
 
                         st.success(
-                            "Todos os registros "
-                            "foram excluídos."
+                            "Todos os registros foram excluídos."
                         )
 
                         st.rerun()
 
                     except Exception as erro:
                         st.error(
-                            "Erro ao excluir "
+                            "Não foi possível excluir "
                             f"os dados: {erro}"
                         )
 
-            with limpeza2:
+            with coluna_limpar2:
                 if st.button(
                     "Cancelar limpeza",
                     use_container_width=True,
