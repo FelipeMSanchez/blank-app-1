@@ -3,9 +3,7 @@ import os
 from datetime import date, datetime
 
 import pandas as pd
-import plotly.express as px
 import streamlit as st
-
 
 # ============================================================
 # CONFIGURAÇÃO DA PÁGINA
