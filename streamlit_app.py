@@ -547,21 +547,14 @@ if menu == "Dashboard Geral":
                 .sort_values("Valor_Bruto", ascending=False)
             )
 
-            fig_clientes = px.bar(
-                df_clientes,
-                x="Cliente",
-                y="Valor_Bruto",
-                labels={
-                    "Cliente": "Cliente",
-                    "Valor_Bruto": "Faturamento",
-                },
-            )
+df_clientes_grafico = df_clientes.set_index("Cliente")[
+    ["Valor_Bruto"]
+]
 
-            st.plotly_chart(
-                fig_clientes,
-                use_container_width=True,
-            )
-
+st.bar_chart(
+    df_clientes_grafico,
+    use_container_width=True,
+)
         st.divider()
 
         st.subheader("Registros recentes")
